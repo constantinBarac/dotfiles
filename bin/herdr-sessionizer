@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+
+set -euo pipefail
+
+if [[ $# -eq 1 ]]; then
+    selected=$1
+else
+    selected=$(find \
+        ~/ \
+        ~/castai/src \
+        ~/castai/src/oss \
+        ~/sandbox/ \
+        ~/sandbox/oss \
+        -mindepth 1 \
+        -maxdepth 1 \
+        -type d \
+        | fzf \
+    )
+fi
+
+if [[ -z "$selected" ]]; then
+    exit 0
+fi
+
+selected_name=$(basename "$selected" | tr . _)
+
+# Ensure we can talk to a running herdr server.
+if ! herdr workspace list >/dev/null 2>&1; then
+    echo "herdr is not running or the workspace API is unavailable" >&2
+    exit 1
+fi
+
+existing_workspace_id=$(herdr workspace list 2>/dev/null \
+    | jq -r --arg ws_label "$selected_name" '
+        .result.workspaces[]
+        | select(.label == $ws_label)
+        | .workspace_id
+    ')
+
+if [[ -n "$existing_workspace_id" ]]; then
+    herdr workspace focus "$existing_workspace_id"
+else
+    herdr workspace create \
+        --cwd "$selected" \
+        --label "$selected_name" \
+        --focus
+fi
