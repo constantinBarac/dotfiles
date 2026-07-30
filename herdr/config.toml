@@ -13,6 +13,9 @@ split_horizontal = "prefix+_"
 
 close_workspace = "prefix+Q"
 
+# Reload config without colliding with rename_workspace (prefix+Shift+r)
+reload_config = "prefix+ctrl+r"
+
 # Navigate the spaces sidebar with j/k like tmux/vim
 navigate_workspace_up = "k"
 navigate_workspace_down = "j"
