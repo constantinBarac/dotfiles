@@ -36,8 +36,18 @@ echo "🔗 Linking Configs..."
 link_file "$DOTFILES/zsh/.zshrc" "$HOME/.zshrc"
 link_file "$DOTFILES/zsh/.p10k.zsh" "$HOME/.p10k.zsh"
 link_file "$DOTFILES/ghostty/config" "$HOME/.config/ghostty/config"
+link_file "$DOTFILES/herdr/config.toml" "$HOME/.config/herdr/config.toml"
 link_file "$DOTFILES/tmux/config/tmux.conf" "$HOME/.tmux.conf"
 link_file "$DOTFILES/nvim" "$HOME/.config/nvim"
+link_file "$DOTFILES/claude/CLAUDE.md" "$HOME/.claude/CLAUDE.md"
+link_file "$DOTFILES/claude/statusline.sh" "$HOME/.claude/statusline.sh"
+
+# Copy settings.json only if it doesn't already exist (don't overwrite local config)
+if [ ! -f "$HOME/.claude/settings.json" ]; then
+    mkdir -p "$HOME/.claude"
+    cp "$DOTFILES/claude/settings.json" "$HOME/.claude/settings.json"
+    echo "  -> Installed default Claude settings.json"
+fi
 
 # 4. Post-Install Setup
 echo "🔌 Setting up plugins..."
