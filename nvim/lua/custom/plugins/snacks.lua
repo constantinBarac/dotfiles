@@ -15,7 +15,18 @@ return {
     },
     picker = { enabled = true, hidden = true },
     quickfile = { enabled = true },
-    scope = { enabled = true },
+    scope = {
+      enabled = true,
+      -- Don't attach to snacks picker buffers; their preview/filetypes can
+      -- trigger treesitter parser errors (see folke/snacks.nvim#1430).
+      filter = function(buf)
+        local ft = vim.bo[buf].filetype
+        return vim.bo[buf].buftype == ''
+          and vim.b[buf].snacks_scope ~= false
+          and vim.g.snacks_scope ~= false
+          and not (ft and ft:match('^snacks_'))
+      end,
+    },
     scroll = { enabled = true },
     statuscolumn = { enabled = true },
     words = { enabled = true },
