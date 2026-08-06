@@ -6,14 +6,28 @@ return {
   opts = {
     bigfile = { enabled = true },
     dashboard = { enabled = true },
-    explorer = { enabled = true, follow_file = true, sort = { fields = { 'sort' } } },
+    explorer = {
+      enabled = true,
+      follow_file = false,
+      sort = { fields = { 'sort' } },
+    },
     indent = { enabled = true },
     input = { enabled = true },
     notifier = {
       enabled = true,
       timeout = 3000,
     },
-    picker = { enabled = true, hidden = true },
+    picker = {
+      enabled = true,
+      hidden = true,
+      sources = {
+        explorer = {
+          watch = false,
+          git_status = false,
+          git_untracked = false,
+        },
+      },
+    },
     quickfile = { enabled = true },
     scope = {
       enabled = true,
