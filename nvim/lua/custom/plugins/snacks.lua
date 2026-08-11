@@ -11,7 +11,17 @@ return {
       follow_file = false,
       sort = { fields = { 'sort' } },
     },
-    indent = { enabled = true },
+    indent = {
+      enabled = true,
+      scope = {
+        enabled = false,
+        -- scope detection crashes on markdown buffers, leaving Neovim on the
+        -- "-- More --" error pager. Disable the scope listener entirely.
+        filter = function()
+          return false
+        end,
+      },
+    },
     input = { enabled = true },
     notifier = {
       enabled = true,
@@ -30,17 +40,10 @@ return {
     },
     quickfile = { enabled = true },
     scope = {
-      enabled = true,
-      -- Don't attach to snacks picker/preview buffers; their previewed
-      -- filetypes can trigger treesitter parser errors (see folke/snacks.nvim#1430).
-      filter = function(buf)
-        local ft = vim.bo[buf].filetype
-        return vim.bo[buf].buftype == ''
-          and vim.b[buf].snacks_scope ~= false
-          and vim.g.snacks_scope ~= false
-          and not (ft and ft:match('^snacks_'))
-          and vim.b[buf].snacks_previewed ~= true
-      end,
+      -- Disabled: triggers treesitter errors on some buffers (e.g. markdown)
+      -- which leave Neovim stuck at the "-- More --" prompt on :qa!.
+      -- See folke/snacks.nvim#1430 and related scope/treesitter issues.
+      enabled = false,
     },
     scroll = { enabled = true },
     statuscolumn = { enabled = true },
