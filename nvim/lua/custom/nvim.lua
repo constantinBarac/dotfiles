@@ -273,6 +273,8 @@ require('lazy').setup({
         'c',
         'diff',
         'html',
+        'json',
+        'jsonc',
         'lua',
         'luadoc',
         'markdown',
