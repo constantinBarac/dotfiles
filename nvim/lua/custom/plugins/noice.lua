@@ -24,7 +24,8 @@ return {
     },
     presets = {
       bottom_search = true,
-      command_palette = true,
+      -- Disabled: command_palette triggers markdown treesitter errors on Neovim 0.12
+      -- (neovim/neovim#39032 / nvim-treesitter/nvim-treesitter#8618).
       long_message_to_split = true,
     },
   },
