@@ -6,9 +6,11 @@ return {
   {
     'lewis6991/gitsigns.nvim',
     opts = {
-      -- current_line_blame runs `git blame` on cursor moves and after writes.
-      -- In large repos this can hang Neovim for seconds (lewis6991/gitsigns.nvim#877).
-      current_line_blame = false,
+      current_line_blame = true,
+      -- Don't auto-attach to every buffer. The snacks picker/explorer buffers
+      -- can trigger gitsigns to run expensive git operations on the directory
+      -- or previewed files, causing the file picker to freeze on `nvim .`.
+      auto_attach = false,
       on_attach = function(bufnr)
         local gitsigns = require 'gitsigns'
 
@@ -60,5 +62,21 @@ return {
         map('n', '<leader>tD', gitsigns.preview_hunk_inline, { desc = '[T]oggle git show [D]eleted' })
       end,
     },
+    config = function(_, opts)
+      require('gitsigns').setup(opts)
+
+      -- Manually attach gitsigns only to real file buffers. This prevents it
+      -- from running on snacks picker/explorer buffers or other special windows.
+      vim.api.nvim_create_autocmd('BufReadPost', {
+        group = vim.api.nvim_create_augroup('UserGitsignsAttach', {}),
+        callback = function(args)
+          local buf = args.buf
+          local ft = vim.bo[buf].filetype
+          if vim.bo[buf].buftype == '' and not (ft and ft:match('^snacks_')) then
+            require('gitsigns').attach(buf)
+          end
+        end,
+      })
+    end,
   },
 }
