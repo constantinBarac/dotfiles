@@ -6,7 +6,9 @@ return {
   {
     'lewis6991/gitsigns.nvim',
     opts = {
-      current_line_blame = true,
+      -- current_line_blame runs `git blame` on cursor moves and after writes.
+      -- In large repos this can hang Neovim for seconds (lewis6991/gitsigns.nvim#877).
+      current_line_blame = false,
       on_attach = function(bufnr)
         local gitsigns = require 'gitsigns'
 
