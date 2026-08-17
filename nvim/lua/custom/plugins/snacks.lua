@@ -6,27 +6,42 @@ return {
   opts = {
     bigfile = { enabled = true },
     dashboard = { enabled = true },
-    explorer = { enabled = true, follow_file = true, sort = { fields = { 'sort' } } },
-    indent = { enabled = true },
+    explorer = {
+      enabled = true,
+      -- follow_file and watch can make the explorer slow to start/interact
+      -- in large directories. The file watcher in particular can add latency
+      -- on directory changes (collapse/expand).
+      follow_file = false,
+      sort = { fields = { 'sort' } },
+    },
+    indent = { enabled = false },
     input = { enabled = true },
     notifier = {
       enabled = true,
       timeout = 3000,
     },
-    picker = { enabled = true, hidden = true },
+    picker = {
+      enabled = true,
+      hidden = true,
+      sources = {
+        explorer = {
+          -- Git status and untracked files can make collapsing directories
+          -- slow in large repos (folke/snacks.nvim#1310). Disable in the
+          -- explorer; use <leader>gs for explicit git status when needed.
+          git_status = false,
+          git_status_open = false,
+          git_untracked = false,
+          diagnostics = false,
+          diagnostics_open = false,
+          -- The file watcher can make the explorer slow to become
+          -- interactive on startup and when collapsing directories.
+          watch = false,
+        },
+      },
+    },
     quickfile = { enabled = true },
     scope = {
-      enabled = true,
-      -- Don't attach to snacks picker/preview buffers; their previewed
-      -- filetypes can trigger treesitter parser errors (see folke/snacks.nvim#1430).
-      filter = function(buf)
-        local ft = vim.bo[buf].filetype
-        return vim.bo[buf].buftype == ''
-          and vim.b[buf].snacks_scope ~= false
-          and vim.g.snacks_scope ~= false
-          and not (ft and ft:match('^snacks_'))
-          and vim.b[buf].snacks_previewed ~= true
-      end,
+      enabled = false,
     },
     scroll = { enabled = true },
     statuscolumn = { enabled = true },
