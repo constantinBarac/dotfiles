@@ -14,7 +14,7 @@ return {
       follow_file = false,
       sort = { fields = { 'sort' } },
     },
-    indent = { enabled = false },
+    indent = { enabled = true },
     input = { enabled = true },
     notifier = {
       enabled = true,
@@ -41,7 +41,17 @@ return {
     },
     quickfile = { enabled = true },
     scope = {
-      enabled = false,
+      enabled = true,
+      -- Don't attach to snacks picker/preview buffers; their previewed
+      -- filetypes can trigger treesitter parser errors (see folke/snacks.nvim#1430).
+      filter = function(buf)
+        local ft = vim.bo[buf].filetype
+        return vim.bo[buf].buftype == ''
+          and vim.b[buf].snacks_scope ~= false
+          and vim.g.snacks_scope ~= false
+          and not (ft and ft:match('^snacks_'))
+          and vim.b[buf].snacks_previewed ~= true
+      end,
     },
     scroll = { enabled = true },
     statuscolumn = { enabled = true },
