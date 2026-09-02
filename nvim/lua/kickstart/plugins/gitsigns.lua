@@ -5,12 +5,23 @@
 return {
   {
     'lewis6991/gitsigns.nvim',
+    -- Disabled: in very large repos (e.g. kimchi-dev) gitsigns' git diff/blame
+    -- work is too slow and makes `:qa!` hang for several seconds.
+    enabled = false,
     opts = {
-      current_line_blame = true,
+      -- Keep current-line blame off by default. It spawns a full-file
+      -- `git blame` in the background, and Neovim can wait for that job to
+      -- finish before exiting, making `:qa!` hang for seconds in large repos.
+      -- You can still toggle it on demand with `<leader>tb`.
+      current_line_blame = false,
       -- Don't auto-attach to every buffer. The snacks picker/explorer buffers
       -- can trigger gitsigns to run expensive git operations on the directory
       -- or previewed files, causing the file picker to freeze on `nvim .`.
       auto_attach = false,
+      -- Disable the git-directory watcher. It opens a watcher per buffer and
+      -- runs expensive git operations on shutdown/buffer-close, which causes
+      -- `:qa!` to hang for many seconds in large repos (gitsigns#1328).
+      watch_gitdir = { enabled = false },
       on_attach = function(bufnr)
         local gitsigns = require 'gitsigns'
 
@@ -66,13 +77,20 @@ return {
       require('gitsigns').setup(opts)
 
       -- Manually attach gitsigns only to real file buffers. This prevents it
-      -- from running on snacks picker/explorer buffers or other special windows.
+      -- from running on snacks picker/explorer buffers, directory buffers, or
+      -- other special windows.
       vim.api.nvim_create_autocmd('BufReadPost', {
         group = vim.api.nvim_create_augroup('UserGitsignsAttach', {}),
         callback = function(args)
           local buf = args.buf
           local ft = vim.bo[buf].filetype
-          if vim.bo[buf].buftype == '' and not (ft and ft:match('^snacks_')) then
+          local name = vim.api.nvim_buf_get_name(buf)
+          if
+            vim.bo[buf].buftype == ''
+            and name ~= ''
+            and vim.fn.isdirectory(name) == 0
+            and not (ft and ft:match('^snacks_'))
+          then
             require('gitsigns').attach(buf)
           end
         end,
