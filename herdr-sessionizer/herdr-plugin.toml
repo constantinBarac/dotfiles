@@ -1,0 +1,32 @@
+id = "ibar.sessionizer"
+name = "Sessionizer"
+description = "tmux-sessionizer for herdr: popup picker over open workspaces and zoxide directories, agent view, truthful recency"
+version = "0.1.0"
+min_herdr_version = "0.9.5"
+platforms = ["macos", "linux"]
+
+# Keybinding targets (set in ~/.config/herdr/config.toml):
+#   [[keys.command]] key = "prefix+f" command = "ibar.sessionizer.pick"
+#   [[keys.command]] key = "prefix+a" command = "ibar.sessionizer.agents"
+[[actions]]
+id = "pick"
+title = "Open workspace picker"
+command = ["bash", "bin/open-picker"]
+
+[[actions]]
+id = "agents"
+title = "Open agent view"
+command = ["bash", "bin/open-picker", "--agents"]
+
+# Single writer of recency history (bin/sessionizer only reads it).
+[[events]]
+on = "workspace.focused"
+command = ["bash", "bin/focus-hook"]
+
+[[panes]]
+id = "picker"
+title = "Sessionizer"
+placement = "popup"
+width = "85%"
+height = "80%"
+command = ["bash", "bin/sessionizer"]

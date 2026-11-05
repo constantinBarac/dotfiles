@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# workspace.focused event hook: append the focused workspace's cwd to the
+# recency history file. This hook is the SINGLE WRITER of recency history —
+# bin/sessionizer only reads it — so recency ordering stays truthful no
+# matter how the workspace was focused (picker, sidebar, Goto picker, keys).
+set -euo pipefail
+
+HERDR="${HERDR_BIN_PATH:-herdr}"
+STATE_DIR="${HERDR_PLUGIN_STATE_DIR:-}"
+[ -n "$STATE_DIR" ] || exit 0
+HISTORY_FILE="$STATE_DIR/history"
+mkdir -p "$STATE_DIR"
+
+payload="${HERDR_PLUGIN_EVENT_JSON:-}"
+ws_id=""
+cwd=""
+if [ -n "$payload" ]; then
+  # Event JSON is {"event": "...", "data": {...}}; be liberal about nesting.
+  ws_id="$(jq -r '.data.workspace_id // .workspace_id // .data.workspace.workspace_id // empty' <<<"$payload" 2>/dev/null || true)"
+  cwd="$(jq -r '.data.cwd // .data.workspace.cwd // .cwd // empty' <<<"$payload" 2>/dev/null || true)"
+fi
+
+# Fall back to a snapshot lookup by workspace id (first-pane cwd — the same
+# key the picker ranks by).
+if [ -z "$cwd" ] && [ -n "$ws_id" ]; then
+  cwd="$("$HERDR" api snapshot 2>/dev/null | jq -r --arg ws "$ws_id" '
+    .result.snapshot as $s
+    | [$s.panes[] | select(.workspace_id == $ws)][0].cwd // empty' 2>/dev/null || true)"
+fi
+
+if [ -z "$cwd" ]; then
+  echo "focus-hook: no cwd resolved (ws_id=${ws_id:-none}, payload=${payload:0:120})" >&2
+  exit 0
+fi
+printf '%s\n' "$cwd" >>"$HISTORY_FILE"
+# Cap the file. Per-process tmp name: focus events can burst concurrently
+# and a shared tmp path races (one hook's mv consumes the other's tmp).
+tail -n 500 "$HISTORY_FILE" >"$HISTORY_FILE.$$" && mv "$HISTORY_FILE.$$" "$HISTORY_FILE"

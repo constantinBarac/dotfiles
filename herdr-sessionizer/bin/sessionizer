@@ -1,0 +1,416 @@
+#!/usr/bin/env bash
+#
+# sessionizer — tmux-sessionizer for herdr (plugin: ibar.sessionizer).
+#
+# Popup fzf picker over open herdr workspaces + zoxide directories.
+# Selecting an open workspace focuses it; selecting a directory creates a
+# workspace there with template tabs (default: a single plain shell tab).
+#
+# Open workspaces are ordered by how recently ANY focus happened (bin/focus-hook
+# records every workspace.focused event; this script only reads it), with the
+# currently focused workspace last — so on open the cursor sits on your
+# last-used other workspace and plain <enter> toggles between the two, like
+# tmux `switch-client -l`.
+#
+# A second view — the agent view — lists every pane with a detected agent,
+# most urgent first (blocked > done > working > idle; focused agent last).
+# <tab> flips between the two views; selecting an agent row jumps straight to
+# that pane via `herdr agent focus`.
+#
+# Usage:
+#   sessionizer              interactive fzf picker (workspace view)
+#   sessionizer --agents     interactive fzf picker (agent view)
+#   sessionizer <dir>        skip the picker, switch/create directly
+#
+# Runs as the manifest's popup pane (see herdr-plugin.toml) or standalone from
+# any shell. SESSIONIZER_MODE=agents opens in agent view (how the manifest's
+# "agents" action selects the view, since pane commands are fixed).
+# Config: config.json in $HERDR_PLUGIN_CONFIG_DIR (plugin) or
+# ~/.config/herdr-sessionizer (standalone) — created with defaults on first run.
+#
+# Internal flags (used by fzf): --list [workspaces|agents],
+# --preview <type> <target>, --fzf-action <toggle|refresh>
+
+set -euo pipefail
+
+# Add homebrew and usr local to PATH — herdr panes may not inherit it.
+for dir in /opt/homebrew/bin /usr/local/bin; do
+  if [[ -d "$dir" && ":$PATH:" != *":$dir:"* ]]; then
+    export PATH="$dir:$PATH"
+  fi
+done
+
+HERDR="${HERDR_BIN_PATH:-herdr}"
+
+# In a plugin pane, stderr vanishes when the pane closes on exit — hold it
+# open long enough to read the message.
+die() {
+  echo "sessionizer: $*" >&2
+  [ -n "${HERDR_PLUGIN_ENTRYPOINT_ID:-}" ] && sleep 4
+  exit 1
+}
+
+command -v jq >/dev/null || die "jq is required (brew install jq)"
+HAVE_ZOXIDE=0
+if command -v zoxide >/dev/null; then HAVE_ZOXIDE=1; fi
+
+# Config/state resolution: plugin env → plugin config-dir (standalone runs) →
+# ~/.config fallback. Shares one config and one history between the plugin
+# pane and standalone CLI invocations.
+CONFIG_DIR="${HERDR_PLUGIN_CONFIG_DIR:-}"
+if [ -z "$CONFIG_DIR" ]; then
+  CONFIG_DIR="$($HERDR plugin config-dir ibar.sessionizer 2>/dev/null || true)"
+fi
+[ -n "$CONFIG_DIR" ] || CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-sessionizer"
+STATE_DIR="${HERDR_PLUGIN_STATE_DIR:-$CONFIG_DIR/state}"
+CONFIG_FILE="$CONFIG_DIR/config.json"
+HISTORY_FILE="$STATE_DIR/history" # read-only here; bin/focus-hook is the single writer
+
+# Defaults, overridable per key in config.json (see README for the schema).
+TEMPLATE_TABS=("main")
+TEMPLATE_CMDS=("")
+GIT_ROOTS_ONLY=1
+EXTRA_DIRS=()
+
+read_template() {
+  # Reads a jq expression yielding [{tab, command?}] into the template arrays.
+  TEMPLATE_TABS=()
+  TEMPLATE_CMDS=()
+  local tab cmd
+  while IFS=$'\t' read -r tab cmd; do
+    TEMPLATE_TABS+=("$tab")
+    TEMPLATE_CMDS+=("$cmd")
+  done < <(jq -r "$1 | .[] | [.tab, .command // \"\"] | @tsv" "$CONFIG_FILE")
+}
+
+load_config() {
+  mkdir -p "$CONFIG_DIR" "$STATE_DIR"
+  if [ ! -f "$CONFIG_FILE" ]; then
+    cat >"$CONFIG_FILE" <<'EOF'
+{
+  "template": [
+    { "tab": "main" }
+  ],
+  "git_roots_only": true,
+  "extra_dirs": [],
+  "overrides": []
+}
+EOF
+  fi
+  jq -e . "$CONFIG_FILE" >/dev/null 2>&1 || die "invalid JSON in $CONFIG_FILE"
+  jq -e '
+    def valid_template: all(type == "object" and (.tab | type == "string" and length > 0));
+    ((.template // []) | valid_template)
+    and ((.overrides // []) | all((.template // []) | valid_template))
+  ' "$CONFIG_FILE" >/dev/null \
+    || die "template entries must be objects with a non-empty \"tab\" (in $CONFIG_FILE)"
+
+  if [ "$(jq -r 'has("template")' "$CONFIG_FILE")" = true ]; then
+    read_template '.template'
+  fi
+  GIT_ROOTS_ONLY="$(jq -r 'if (.git_roots_only // true) then 1 else 0 end' "$CONFIG_FILE")"
+  EXTRA_DIRS=()
+  local d
+  while IFS= read -r d; do
+    [ -n "$d" ] && EXTRA_DIRS+=("${d/#\~/$HOME}")
+  done < <(jq -r '(.extra_dirs // [])[]' "$CONFIG_FILE")
+}
+
+# First "overrides" entry whose glob matches the new workspace dir replaces
+# TEMPLATE. Overrides live in the user's config, never in the target repo, so
+# cloned code can't choose what gets typed into fresh shells.
+apply_template_overrides() {
+  local dir="$1" i n match
+  n="$(jq -r '(.overrides // []) | length' "$CONFIG_FILE")"
+  for ((i = 0; i < n; i++)); do
+    match="$(jq -r ".overrides[$i].match // empty" "$CONFIG_FILE")"
+    [ -n "$match" ] || continue
+    # shellcheck disable=SC2254 # unquoted on purpose: glob match
+    case "$dir" in
+      $match)
+        read_template ".overrides[$i].template // []"
+        return
+        ;;
+    esac
+  done
+}
+
+# --- candidate list -------------------------------------------------------------
+
+snapshot_json() { "$HERDR" api snapshot; }
+
+# $HOME prefix → "~" (bash 3.2-safe; ${var/#$HOME/~} works on bash 5).
+display_path() {
+  # shellcheck disable=SC2088 # literal tilde in output is intentional
+  case "$1" in
+    "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;;
+    "$HOME") printf '~' ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+
+# Open workspaces as: <ws_id> <label> <status> <cwd> <focused> <number>
+open_rows() {
+  jq -r '
+    .result.snapshot as $s
+    | $s.workspaces[]
+    | . as $w
+    | ([$s.panes[] | select(.workspace_id == $w.workspace_id)][0].cwd // "") as $cwd
+    | [$w.workspace_id, $w.label, $w.agent_status, $cwd, ($w.focused|tostring), ($w.number|tostring)]
+    | @tsv
+  ' <<<"$1"
+}
+
+# Rank of each path in switch history (higher = more recent, 0 = never).
+history_rank() {
+  [ -f "$HISTORY_FILE" ] || { echo ""; return; }
+  awk '{ rank[$0] = NR } END { for (p in rank) printf "%d\t%s\n", rank[p], p }' "$HISTORY_FILE"
+}
+
+list_candidates() {
+  local snapshot ranks open_cwds
+  snapshot="$(snapshot_json)"
+  ranks="$(history_rank)"
+  open_cwds="$(open_rows "$snapshot" | cut -f4)"
+
+  # Open workspaces: unfocused ones by switch recency (then workspace number),
+  # focused workspace last.
+  open_rows "$snapshot" | while IFS=$'\t' read -r ws_id label status cwd focused number; do
+    local rank=0 sort_class=0
+    if [ -n "$ranks" ]; then
+      rank="$(awk -F'\t' -v p="$cwd" '$2 == p { print $1 }' <<<"$ranks")"
+      rank="${rank:-0}"
+    fi
+    [ "$focused" = "true" ] && sort_class=1
+    printf '%d\t%09d\t%03d\topen\t%s\t● %s [%s]  %s\n' \
+      "$sort_class" $((999999999 - rank)) "$number" "$ws_id" "$label" "$status" "$(display_path "$cwd")"
+  done | sort -t$'\t' -k1,1n -k2,2n -k3,3n | cut -f4-
+
+  # Zoxide dirs (frecency order) + EXTRA_DIRS, minus already-open ones.
+  # Without zoxide the picker still manages open workspaces and EXTRA_DIRS.
+  {
+    if [ "$HAVE_ZOXIDE" = 1 ]; then
+      zoxide query -l | while IFS= read -r dir; do
+        [ -d "$dir" ] || continue
+        if [ "$GIT_ROOTS_ONLY" = 1 ] && [ ! -e "$dir/.git" ]; then continue; fi
+        printf '%s\n' "$dir"
+      done
+    fi
+    for dir in ${EXTRA_DIRS[@]+"${EXTRA_DIRS[@]}"}; do
+      [ -d "$dir" ] && printf '%s\n' "$dir"
+    done
+  } | awk '!seen[$0]++' | while IFS= read -r dir; do
+    if [ -n "$open_cwds" ] && grep -qFx "$dir" <<<"$open_cwds"; then continue; fi
+    printf 'dir\t%s\t  %s\n' "$dir" "$(display_path "$dir")"
+  done
+}
+
+# Agent view: one row per pane with a detected agent, most urgent first —
+# blocked > done > working > idle, then workspace/tab number (positional, so
+# rows don't reshuffle between opens), with the focused agent last like the
+# workspace view. TSV rows: agent <pane_id> <display>.
+list_agents() {
+  snapshot_json | jq -r '
+    .result.snapshot as $s
+    | ($s.workspaces | map({key: .workspace_id, value: .}) | from_entries) as $ws
+    | ($s.tabs | map({key: .tab_id, value: .}) | from_entries) as $tabs
+    | [$s.panes[] | select(.agent)]
+    | map({
+        pane_id, agent,
+        status: .agent_status,
+        loc: (($ws[.workspace_id].label // .workspace_id) + " · " + ($tabs[.tab_id].label // .tab_id)),
+        sort: [
+          (if .focused then 1 else 0 end),
+          ({blocked: 0, done: 1, working: 2, idle: 3}[.agent_status] // 4),
+          ($ws[.workspace_id].number // 999),
+          ($tabs[.tab_id].number // 999),
+          .pane_id
+        ]
+      })
+    | sort_by(.sort)
+    | (map(.loc | length) | max // 0) as $w
+    | .[]
+    | ({blocked: "\u001b[31m", done: "\u001b[32m", working: "\u001b[33m", idle: "\u001b[2m"}[.status] // "") as $color
+    | [ "agent", .pane_id,
+        $color + (.status + "       ")[0:7] + "\u001b[0m  "
+          + .loc + ((" " * ($w - (.loc | length))) // "")
+          + "  \u001b[2m" + .agent + "\u001b[0m"
+      ]
+    | @tsv
+  '
+}
+
+list_for_mode() {
+  case "$1" in
+    agents) list_agents ;;
+    *) list_candidates ;;
+  esac
+}
+
+# --- preview ----------------------------------------------------------------------
+
+preview() {
+  local type="$1" target="$2"
+  case "$type" in
+    open)
+      "$HERDR" tab list --workspace "$target" \
+        | jq -r '.result.tabs[] | "\(.number). \(.label)  [\(.agent_status)]"'
+      ;;
+    dir)
+      git -C "$target" -c color.ui=always status --short --branch 2>/dev/null || true
+      echo
+      git -C "$target" -c color.ui=always log --oneline -8 2>/dev/null || true
+      ;;
+    agent)
+      # The agent's live screen — what you'd see after jumping, so a blocked
+      # agent's actual prompt is readable before committing to the switch.
+      "$HERDR" agent get "$target" | jq -r '
+        .result.agent | "\(.agent)  [\(.agent_status)]  \(.cwd)"
+      '
+      echo
+      # agent read emits raw scrollback text, not a JSON envelope
+      "$HERDR" agent read "$target" --source visible --format ansi \
+        | tail -n "$((${FZF_PREVIEW_LINES:-40} - 2))"
+      ;;
+  esac
+}
+
+# --- switching --------------------------------------------------------------------
+
+focus_workspace() {
+  "$HERDR" workspace focus "$1" >/dev/null
+}
+
+# Jump straight to an agent pane (workspace + tab + pane in one call). The
+# focus-hook records the recency entry when workspace.focused fires.
+focus_agent() {
+  "$HERDR" agent focus "$1" >/dev/null
+}
+
+create_workspace() {
+  local dir="$1" label created ws_id first_tab first_pane
+  label="$(basename "$dir")"
+  apply_template_overrides "$dir"
+  created="$("$HERDR" workspace create --cwd "$dir" --label "$label" --focus)"
+  ws_id="$(jq -r '.result.workspace.workspace_id' <<<"$created")"
+  first_tab="$(jq -r '.result.tab.tab_id' <<<"$created")"
+  first_pane="$(jq -r '.result.root_pane.pane_id' <<<"$created")"
+
+  local i tab_label cmd pane out
+  for ((i = 0; i < ${#TEMPLATE_TABS[@]}; i++)); do
+    tab_label="${TEMPLATE_TABS[$i]}"
+    cmd="${TEMPLATE_CMDS[$i]}"
+    if [ "$i" = 0 ]; then
+      "$HERDR" tab rename "$first_tab" "$tab_label" >/dev/null
+      pane="$first_pane"
+    else
+      out="$("$HERDR" tab create --workspace "$ws_id" --label "$tab_label" --no-focus)"
+      pane="$(jq -r '.result.root_pane.pane_id' <<<"$out")"
+    fi
+    if [ -n "$cmd" ]; then
+      sleep 0.2 # let the pane shell come up before typing into it
+      "$HERDR" pane run "$pane" "$cmd" >/dev/null
+    fi
+  done
+  if [ "${#TEMPLATE_TABS[@]}" -gt 0 ]; then
+    "$HERDR" tab focus "$first_tab" >/dev/null
+  fi
+}
+
+switch_to_dir() {
+  local dir="$1" ws_id
+  dir="$(cd "$dir" && pwd)"
+  ws_id="$(snapshot_json | jq -r --arg dir "$dir" '
+    .result.snapshot as $s
+    | $s.workspaces[]
+    | . as $w
+    | select(([$s.panes[] | select(.workspace_id == $w.workspace_id)][0].cwd // "") == $dir)
+    | $w.workspace_id
+  ' | head -n1)"
+  if [ -n "$ws_id" ]; then
+    focus_workspace "$ws_id"
+  else
+    create_workspace "$dir"
+  fi
+}
+
+# --- picker -----------------------------------------------------------------------
+
+# Prints the fzf action for the <tab>/<ctrl-r> transform bindings. Runs as a
+# fresh process inside fzf, so the current view is read from $FZF_PROMPT —
+# stateless, and works no matter which view the picker opened in.
+fzf_mode_action() {
+  local kind="$1" mode="workspaces" prompt="workspace> "
+  case "$kind:${FZF_PROMPT:-}" in
+    toggle:"workspace> ") mode="agents" prompt="agents> " ;;
+    refresh:"agents> ") mode="agents" prompt="agents> " ;;
+  esac
+  printf 'reload("%s" --list %s)+change-prompt(%s)' "$0" "$mode" "$prompt"
+}
+
+run_picker() {
+  local mode="$1" prompt="workspace> "
+  [ "$mode" = agents ] && prompt="agents> "
+  command -v fzf >/dev/null || die "fzf is required for the picker (brew install fzf)"
+  # The transform bindings below need fzf >= 0.45. Older fzf rejects them and
+  # exits before drawing anything, which the cancel handling (`|| exit 0`)
+  # would otherwise swallow silently.
+  local fzf_version major minor
+  fzf_version="$(fzf --version | cut -d' ' -f1)"
+  major="${fzf_version%%.*}" minor="${fzf_version#*.}" minor="${minor%%.*}"
+  if ! { [ "$major" -gt 0 ] 2>/dev/null || [ "$minor" -ge 45 ] 2>/dev/null; }; then
+    die "fzf >= 0.45 required, found $fzf_version (brew upgrade fzf)"
+  fi
+  "$HERDR" api snapshot >/dev/null 2>&1 \
+    || die "herdr is not running or the workspace API is unavailable"
+  selection="$(list_for_mode "$mode" | fzf \
+    --delimiter '\t' --with-nth 3 --ansi \
+    --no-multi --reverse --border --prompt "$prompt" \
+    --header 'tab: workspaces ⇄ agents · ctrl-r: refresh' \
+    --bind "tab:transform:\"$0\" --fzf-action toggle" \
+    --bind "ctrl-r:transform:\"$0\" --fzf-action refresh" \
+    --preview "\"$0\" --preview {1} {2}" \
+    --preview-window 'right,55%,border-left')" || exit 0
+  type="$(cut -f1 <<<"$selection")"
+  target="$(cut -f2 <<<"$selection")"
+  case "$type" in
+    open) focus_workspace "$target" ;;
+    dir) switch_to_dir "$target" ;;
+    agent) focus_agent "$target" ;;
+  esac
+}
+
+# --- entrypoint --------------------------------------------------------------------
+
+load_config
+
+case "${1:-}" in
+  --list)
+    list_for_mode "${2:-workspaces}"
+    exit 0
+    ;;
+  --preview)
+    preview "$2" "$3"
+    exit 0
+    ;;
+  --fzf-action)
+    fzf_mode_action "$2"
+    exit 0
+    ;;
+  --agents)
+    run_picker agents
+    ;;
+  "")
+    # The manifest's "agents" action opens this same pane with
+    # SESSIONIZER_MODE=agents (pane commands are fixed; env is not).
+    if [ "${SESSIONIZER_MODE:-}" = agents ]; then
+      run_picker agents
+    else
+      run_picker workspaces
+    fi
+    ;;
+  *)
+    [ -d "$1" ] || { echo "sessionizer: not a directory: $1" >&2; exit 1; }
+    switch_to_dir "$1"
+    ;;
+esac
