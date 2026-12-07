@@ -1,0 +1,161 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "pi-agents",
+  "title": "Pi Agents",
+  "description": "Start pi coding agents in herdr panes and manage them from Raycast.",
+  "icon": "icon.png",
+  "author": "ibar",
+  "categories": [
+    "Applications"
+  ],
+  "license": "MIT",
+  "preferences": [
+    {
+      "name": "defaultDirectory",
+      "type": "textfield",
+      "required": false,
+      "title": "Default Directory",
+      "description": "Working directory for new agents when none is given (default: your home directory). Supports ~.",
+      "placeholder": "~/projects"
+    },
+    {
+      "name": "workspaceRoots",
+      "type": "textfield",
+      "required": false,
+      "title": "Workspace Roots",
+      "description": "Comma-separated directories scanned for repositories (each direct subdirectory containing .git becomes a launch target). Supports ~.",
+      "placeholder": "~/castai/src",
+      "default": "~/castai/src"
+    },
+    {
+      "name": "herdrPath",
+      "title": "Herdr CLI",
+      "description": "Path to the herdr binary",
+      "type": "textfield",
+      "required": false,
+      "default": "~/.local/bin/herdr"
+    },
+    {
+      "name": "sessionSearchExtension",
+      "type": "textfield",
+      "required": false,
+      "title": "Session Search Extension",
+      "description": "Path to the session-search pi extension (index.ts) loaded by the Find Sessions investigator",
+      "default": "~/castai/src/kimchi-poor-mans-memory/extensions/session-search/index.ts"
+    },
+    {
+      "name": "breakglassScript",
+      "title": "Breakglass Script",
+      "description": "Script the breakglass command runs with the justification",
+      "type": "textfield",
+      "required": false,
+      "default": "~/raycast-scripts/breakglass-container-admin-prod-master-scl0.sh"
+    },
+    {
+      "name": "breakglassEuScript",
+      "title": "Breakglass Script (prod-eu)",
+      "description": "Script the breakglass-prod-eu command runs with the justification",
+      "type": "textfield",
+      "required": false,
+      "default": "~/raycast-scripts/breakglass-container-admin-prod-eu-93im.sh"
+    }
+  ],
+  "commands": [
+    {
+      "name": "ask-pi",
+      "title": "Ask Pi",
+      "subtitle": "Pi Agents",
+      "description": "Start a pi agent. Type a prompt, or leave it empty and let the text highlighted in the frontmost app be the prompt; highlighted text is always attached. Directory: Finder selection, else the last repository picked, else the default directory. \u2318\u21b5 picks a repository. Best bound to a hotkey.",
+      "mode": "view",
+      "icon": "icon.png"
+    },
+    {
+      "name": "ask-overseer",
+      "title": "Ask Overseer",
+      "subtitle": "Pi Agents",
+      "description": "Spawn a pi agent that reads the other agents through herdr and answers what they are doing.",
+      "mode": "view",
+      "icon": "icon.png",
+      "arguments": [
+        {
+          "name": "question",
+          "placeholder": "What's going on?",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "find-sessions-with-pi",
+      "title": "Find Sessions with Pi",
+      "subtitle": "Pi Agents",
+      "description": "Ask a dedicated pi investigator to find past sessions across pi, kimchi, Claude Code and Codex by ticket, PR/MR, topic or date. ⌥↵ continues the live investigator. Answers appear in the pi terminal.",
+      "mode": "view",
+      "icon": "icon.png"
+    },
+    {
+      "name": "agents-menubar",
+      "title": "Pi Agents Menu Bar",
+      "subtitle": "Pi Agents",
+      "description": "Show running pi agents and their status in the menu bar.",
+      "mode": "menu-bar",
+      "icon": "icon.png"
+    },
+    {
+      "name": "attach-agent",
+      "title": "Attach to Pi Agent",
+      "subtitle": "Pi Agents",
+      "description": "List running pi agent tmux sessions and attach to one.",
+      "mode": "view",
+      "icon": "icon.png"
+    },
+    {
+      "name": "breakglass",
+      "title": "breakglass: prod-master-scl0 | container-admin",
+      "description": "Request a 1h break-glass container-admin grant on prod-master-scl0 via px. Staged macOS notifications: requested, approved/activating, ACTIVE.",
+      "mode": "no-view",
+      "icon": "icon.png",
+      "arguments": [
+        {
+          "name": "justification",
+          "placeholder": "Justification",
+          "type": "text",
+          "required": true
+        }
+      ]
+    },
+    {
+      "name": "breakglass-prod-eu",
+      "title": "breakglass: prod-eu-93im | container-admin",
+      "subtitle": "Pi Agents",
+      "description": "Request a 1h break-glass container-admin grant on prod-eu-93im via px. Staged macOS notifications: requested, approved/activating, ACTIVE.",
+      "mode": "no-view",
+      "icon": "icon.png",
+      "arguments": [
+        {
+          "name": "justification",
+          "placeholder": "Justification",
+          "type": "text",
+          "required": true
+        }
+      ]
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^2.11.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.10",
+    "@types/react": "^19.0.12",
+    "typescript": "^5.8.3"
+  },
+  "scripts": {
+    "build": "ray build",
+    "dev": "ray develop",
+    "check": "tsc --noEmit -p tsconfig.json && tsc -p tsconfig.check.json && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/*.test.ts",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "publish": "npx @raycast/api@latest publish",
+    "ask-pi": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/ask-pi.ts"
+  }
+}

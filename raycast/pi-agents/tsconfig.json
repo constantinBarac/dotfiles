@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "include": ["src/**/*", "scripts/**/*"],
+  "exclude": ["node_modules", "tests"],
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "module": "Node16",
+    "target": "ES2022",
+    "strict": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "jsx": "react-jsx",
+    "resolveJsonModule": true,
+    "moduleResolution": "node16",
+    "noEmit": true,
+    // tests import `../src/x.ts` with the extension so plain `node --test` resolves it
+    "allowImportingTsExtensions": true
+  }
+}

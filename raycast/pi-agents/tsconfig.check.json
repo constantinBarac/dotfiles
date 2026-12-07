@@ -1,0 +1,15 @@
+{
+  // Check-only config: the extension builds as CommonJS, where
+  // `verbatimModuleSyntax` refuses to run (TS1295). ESM settings let the same
+  // compiler enforce the rule this repo wants: a type imported as a value
+  // (TS1484). It is also the config that typechecks `tests/`, which are ESM
+  // under node (import.meta, .ts specifiers). Run via `npm run check`.
+  "extends": "./tsconfig.json",
+  "include": ["src/**/*", "tests/**/*", "scripts/**/*"],
+  "exclude": ["node_modules"],
+  "compilerOptions": {
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "verbatimModuleSyntax": true
+  }
+}
