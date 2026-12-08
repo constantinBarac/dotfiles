@@ -14,6 +14,8 @@ export PATH="$HOME/.opencode/bin:$PATH"
 
 # -- Zsh Plugins (Oh My Zsh) --
 export ZSH="$HOME/.oh-my-zsh"
+# Skip compinit's insecure-directories audit on every startup (~40ms); fine on a single-user machine
+ZSH_DISABLE_COMPFIX=true
 ZSH_THEME="powerlevel10k/powerlevel10k"
 plugins=(
   git
@@ -71,3 +73,15 @@ fi
 # bun
 export BUN_INSTALL="$HOME/.bun"
 export PATH="$BUN_INSTALL/bin:$PATH"
+
+# pnpm
+export PNPM_HOME="$HOME/Library/pnpm"
+case ":$PATH:" in
+  *":$PNPM_HOME:"*) ;;
+  *) export PATH="$PNPM_HOME:$PATH" ;;
+esac
+case ":$PATH:" in
+  *":$PNPM_HOME/bin:"*) ;;
+  *) export PATH="$PNPM_HOME/bin:$PATH" ;;
+esac
+# pnpm end

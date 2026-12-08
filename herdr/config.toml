@@ -1,3 +1,4 @@
+onboarding = false
 # ~/.config/herdr/config.toml
 # Minimal tmux-aligned overrides for Herdr.
 # Everything else uses Herdr's built-in defaults.
@@ -20,5 +21,95 @@ reload_config = "prefix+ctrl+r"
 navigate_workspace_up = "k"
 navigate_workspace_down = "j"
 
+# Sessionizer (plugin ibar.sessionizer)
+[[keys.command]]
+key = "prefix+f"
+type = "plugin_action"
+command = "ibar.sessionizer.pick"
+description = "fuzzy-switch workspace"
+
+[[keys.command]]
+key = "prefix+a"
+type = "plugin_action"
+command = "ibar.sessionizer.agents"
+description = "jump to an agent"
+
+# Move the active pane (helper: ~/dotfiles/herdr/move-pane.sh)
+# Tab index matches the tab-bar order that prefix+1..9 switches to.
+[[keys.command]]
+key = "prefix+alt+1"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 1'
+description = "move pane to tab 1"
+
+[[keys.command]]
+key = "prefix+alt+2"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 2'
+description = "move pane to tab 2"
+
+[[keys.command]]
+key = "prefix+alt+3"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 3'
+description = "move pane to tab 3"
+
+[[keys.command]]
+key = "prefix+alt+4"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 4'
+description = "move pane to tab 4"
+
+[[keys.command]]
+key = "prefix+alt+5"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 5'
+description = "move pane to tab 5"
+
+[[keys.command]]
+key = "prefix+alt+6"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 6'
+description = "move pane to tab 6"
+
+[[keys.command]]
+key = "prefix+alt+7"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 7'
+description = "move pane to tab 7"
+
+[[keys.command]]
+key = "prefix+alt+8"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 8'
+description = "move pane to tab 8"
+
+[[keys.command]]
+key = "prefix+alt+9"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh tab 9'
+description = "move pane to tab 9"
+
+[[keys.command]]
+key = "prefix+m"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh new-tab'
+description = "move pane to a new tab"
+
+[[keys.command]]
+key = "prefix+shift+m"
+type = "shell"
+command = '$HOME/dotfiles/herdr/move-pane.sh dump'
+description = "move pane to the dump workspace"
+
 [ui]
 agent_panel_sort = "spaces"
+
+show_agent_labels_on_pane_borders = true
+status_indicators = "symbols"
+[ui.toast]
+delivery = "herdr"
+
+[theme]
+name = "gruvbox"
+auto_switch = false
